@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ergodicity Simulator</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #06060a;
+  --green: #00e676;
+  --green-dim: rgba(0,230,118,0.12);
+  --red: #ff3d57;
+  --red-dim: rgba(255,61,87,0.12);
+  --amber: #ffb300;
+  --gold: #ffd600;
+  --blue: #4a9eff;
+  --glass: rgba(255,255,255,0.04);
+  --glass-border: rgba(255,255,255,0.09);
+  --text: #d4d4d8;
+  --text-dim: #71717a;
+  --text-faint: #3f3f46;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* AMBIENT GLOW */
+.ambient {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(ellipse 60% 40% at 15% 15%, rgba(0,230,118,0.04) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 85%, rgba(255,61,87,0.04) 0%, transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 50%, rgba(74,158,255,0.02) 0%, transparent 70%);
+}
+
+/* ══════════════════════════════════════
+   INTRO PAGE
+══════════════════════════════════════ */
+#intro {
+  position: relative; z-index: 1;
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 2rem 1rem; gap: 2rem;
+}
+
+.hero-title {
+  text-align: center;
+}
+.hero-title h1 {
+  font-size: clamp(1.8rem, 5vw, 3.2rem);
+  font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+  background: linear-gradient(145deg, #ffffff 0%, #a1a1aa 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.hero-title p {
+  color: var(--text-dim); font-size: 0.9rem; margin-top: 0.5rem;
+  letter-spacing: 0.04em;
+}
+
+/* THE BET CARD */
+.bet-card {
+  width: 100%; max-width: 440px;
+  background: rgba(12,12,18,0.85);
+  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 22px;
+  padding: 1.75rem 1.5rem 1.75rem;
+}
+.bet-eyebrow {
+  text-align: center; font-size: 0.62rem; letter-spacing: 0.28em;
+  text-transform: uppercase; color: var(--text-faint); margin-bottom: 1.1rem;
+}
+.bet-start-line {
+  text-align: center; font-size: 1rem; color: var(--text-dim);
+  margin-bottom: 1.4rem;
+}
+.bet-start-line .amt { color: var(--gold); font-weight: 700; font-size: 1.25rem; }
+
+.outcome-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;
+}
+.outcome {
+  border-radius: 14px; padding: 1.4rem 1rem 1.1rem;
+  text-align: center; position: relative; overflow: hidden;
+}
+.outcome::before {
+  content: ''; position: absolute; inset: 0; border-radius: 14px;
+  opacity: 0; transition: opacity 0.3s;
+}
+.outcome.heads {
+  background: rgba(0,230,118,0.09);
+  border: 1px solid rgba(0,230,118,0.22);
+}
+.outcome.tails {
+  background: rgba(255,61,87,0.09);
+  border: 1px solid rgba(255,61,87,0.22);
+}
+
+.outcome-icon { font-size: 1.6rem; margin-bottom: 0.55rem; display: block; }
+
+.outcome-label {
+  font-size: 0.62rem; letter-spacing: 0.22em; text-transform: uppercase;
+  font-weight: 700; margin-bottom: 0.5rem;
+}
+.heads .outcome-label { color: var(--green); }
+.tails .outcome-label { color: #ff6b7a; }
+
+.outcome-pct {
+  font-size: 2.4rem; font-weight: 800; line-height: 1; margin-bottom: 0.55rem;
+  letter-spacing: -0.02em;
+}
+.heads .outcome-pct { color: var(--green); }
+.tails .outcome-pct { color: var(--amber); }
+
+.outcome-sub { font-size: 0.7rem; }
+.heads .outcome-sub { color: rgba(0,230,118,0.45); }
+.tails .outcome-sub { color: rgba(255,180,0,0.4); }
+
+/* EV INSIGHT */
+.ev-row {
+  width: 100%; max-width: 440px;
+  display: flex; gap: 0.75rem;
+}
+.ev-chip {
+  flex: 1; text-align: center; padding: 0.9rem 0.75rem;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  backdrop-filter: blur(12px);
+}
+.ev-val { font-size: 1.15rem; font-weight: 700; }
+.ev-val.pos { color: var(--green); }
+.ev-val.neg { color: var(--red); }
+.ev-val.neut { color: #a1a1aa; }
+.ev-lbl { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-faint); margin-top: 0.3rem; }
+
+/* START BUTTON */
+.btn-start {
+  padding: 0.85rem 2.8rem; border-radius: 100px;
+  background: linear-gradient(135deg, rgba(0,230,118,0.18), rgba(74,158,255,0.14));
+  border: 1px solid rgba(255,255,255,0.15);
+  color: #fff; font-size: 0.95rem; font-weight: 600;
+  letter-spacing: 0.08em; cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: all 0.2s ease;
+  box-shadow: 0 0 0 0 rgba(0,230,118,0);
+}
+.btn-start:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 40px rgba(0,230,118,0.18), 0 0 0 1px rgba(0,230,118,0.2);
+}
+.btn-start:active { transform: translateY(0); }
+
+/* ══════════════════════════════════════
+   SIM PAGE
+══════════════════════════════════════ */
+#sim {
+  position: relative; z-index: 1;
+  min-height: 100vh; padding: 1.2rem 1.2rem 1.5rem;
+  max-width: 1200px; margin: 0 auto;
+  display: none; flex-direction: column; gap: 0.85rem;
+}
+#sim.show { display: flex; }
+
+/* HEADER */
+.sim-top {
+  display: flex; align-items: center;
+  justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;
+}
+.sim-brand { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #71717a; }
+
+.mode-pills {
+  display: flex;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 100px; padding: 3px; gap: 2px;
+}
+.mode-pill {
+  padding: 0.35rem 1rem; border-radius: 100px; border: none;
+  background: transparent; color: var(--text-dim);
+  font-size: 0.78rem; font-weight: 500; cursor: pointer;
+  transition: all 0.18s;
+}
+.mode-pill.on { background: rgba(255,255,255,0.1); color: #fff; }
+
+.btn-back {
+  background: transparent; border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px; color: var(--text-dim); font-size: 0.78rem;
+  padding: 0.35rem 0.85rem; cursor: pointer; transition: all 0.15s;
+}
+.btn-back:hover { color: #fff; border-color: rgba(255,255,255,0.25); }
+
+/* CONTROLS */
+.controls {
+  display: flex; flex-wrap: wrap; align-items: flex-end;
+  gap: 0.7rem; padding: 0.9rem 1.1rem;
+  background: var(--glass); border: 1px solid var(--glass-border);
+  border-radius: 16px; backdrop-filter: blur(16px);
+}
+.ctrl { display: flex; flex-direction: column; gap: 0.3rem; }
+.ctrl-lbl {
+  font-size: 0.6rem; text-transform: uppercase;
+  letter-spacing: 0.12em; color: var(--text-faint);
+}
+.ctrl-lbl span { color: var(--green); }
+.ctrl-lbl span.r { color: var(--red); }
+
+input[type=number], select {
+  background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 9px; color: #e4e4e7; font-size: 0.88rem;
+  padding: 0.38rem 0.65rem; outline: none; width: 82px;
+  -moz-appearance: textfield;
+}
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+input[type=number]:focus, select:focus { border-color: rgba(255,255,255,0.22); }
+select { cursor: pointer; }
+option { background: #111; }
+
+.btn-run, .btn-rerun {
+  border-radius: 9px; font-size: 0.82rem; font-weight: 600;
+  padding: 0.42rem 1.1rem; cursor: pointer; transition: all 0.15s;
+  letter-spacing: 0.04em;
+}
+.btn-run {
+  background: rgba(0,230,118,0.14); border: 1px solid rgba(0,230,118,0.28);
+  color: var(--green);
+}
+.btn-run:hover { background: rgba(0,230,118,0.22); }
+.btn-rerun {
+  background: rgba(255,214,0,0.1); border: 1px solid rgba(255,214,0,0.22);
+  color: var(--gold);
+}
+.btn-rerun:hover { background: rgba(255,214,0,0.18); }
+
+/* PROGRESS */
+.prog-track {
+  height: 2px; background: rgba(255,255,255,0.04); border-radius: 2px; overflow: hidden;
+}
+.prog-fill {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--green), var(--blue));
+  border-radius: 2px; transition: width 0.05s linear;
+}
+
+/* LEGEND */
+.legend {
+  display: flex; flex-wrap: wrap; gap: 1.1rem; padding: 0 0.3rem;
+}
+.leg-item { display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--text-dim); }
+.leg-line { width: 22px; height: 2px; border-radius: 2px; flex-shrink: 0; }
+
+/* CHART */
+.chart-wrap {
+  flex: 1; min-height: 340px; position: relative;
+  background: var(--glass); border: 1px solid var(--glass-border);
+  border-radius: 18px; overflow: hidden;
+  backdrop-filter: blur(16px);
+}
+#mainCanvas { display: block; width: 100%; height: 100%; }
+
+/* STATS */
+.stats { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+.stat {
+  flex: 1; min-width: 90px; padding: 0.75rem 0.9rem; text-align: center;
+  background: var(--glass); border: 1px solid var(--glass-border);
+  border-radius: 13px; backdrop-filter: blur(12px);
+}
+.stat-lbl { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-faint); margin-bottom: 0.3rem; }
+.stat-val { font-size: 1.05rem; font-weight: 700; color: var(--gold); }
+.stat-val.up { color: var(--green); }
+.stat-val.dn { color: var(--red); }
+
+/* RECENT PILLS */
+.recent-wrap {
+  display: none; align-items: center; flex-wrap: wrap; gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  background: var(--glass); border: 1px solid var(--glass-border);
+  border-radius: 13px; backdrop-filter: blur(12px);
+}
+.recent-lbl { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-faint); margin-right: 0.25rem; }
+.pill {
+  padding: 0.22rem 0.6rem; border-radius: 7px;
+  font-size: 0.73rem; font-weight: 700;
+}
+.ph { background: rgba(0,230,118,0.13); color: var(--green); border: 1px solid rgba(0,230,118,0.25); }
+.pt { background: rgba(255,61,87,0.13); color: #ff6b7a; border: 1px solid rgba(255,61,87,0.25); }
+
+/* KELLY BAR */
+.kelly-bar {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 0.75rem; padding: 0.75rem 1.1rem;
+}
+.kelly-slider-group {
+  display: flex; align-items: center; gap: 0.6rem; flex: 1; min-width: 220px;
+}
+.kelly-slider-lbl { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-faint); white-space: nowrap; }
+input[type=range] {
+  -webkit-appearance: none; flex: 1; height: 4px;
+  background: rgba(255,255,255,0.1); border-radius: 4px; outline: none; cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; cursor: pointer; border: 2px solid rgba(255,255,255,0.4);
+}
+.frac-display { font-size: 0.88rem; font-weight: 700; color: #e4e4e7; min-width: 36px; text-align: right; }
+.btn-kelly {
+  background: rgba(0,230,118,0.12); border: 1px solid rgba(0,230,118,0.25);
+  border-radius: 7px; color: var(--green); font-size: 0.72rem; font-weight: 600;
+  padding: 0.28rem 0.6rem; cursor: pointer; white-space: nowrap; transition: all 0.15s;
+}
+.btn-kelly:hover { background: rgba(0,230,118,0.22); }
+.kelly-chips { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.kchip {
+  padding: 0.32rem 0.75rem; border-radius: 8px;
+  font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.kchip-neutral { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.09); color: #a1a1aa; }
+.kchip-green   { background: rgba(0,230,118,0.1);   border-color: rgba(0,230,118,0.25);   color: var(--green); }
+.kchip-amber   { background: rgba(255,179,0,0.1);   border-color: rgba(255,179,0,0.25);   color: var(--amber); }
+.kchip-red     { background: rgba(255,61,87,0.1);   border-color: rgba(255,61,87,0.25);   color: var(--red); }
+
+/* hidden offscreen canvas */
+#offCanvas { display: none; }
+
+@media (max-width: 580px) {
+  .controls { gap: 0.5rem; }
+  input[type=number], select { width: 70px; font-size: 0.82rem; }
+  .btn-run, .btn-rerun { padding: 0.38rem 0.8rem; font-size: 0.78rem; }
+  .hero-title h1 { letter-spacing: 0.08em; }
+}
+</style>
+</head>
+<body>
+
+<div class="ambient"></div>
+<canvas id="offCanvas"></canvas>
+
+<!-- ══════════ INTRO ══════════ -->
+<div id="intro">
+
+  <div class="hero-title">
+    <h1>Ergodicity Simulator</h1>
+    <p>Why the crowd wins while the individual goes broke</p>
+  </div>
+
+  <div class="bet-card">
+    <div class="bet-eyebrow">The Bet</div>
+    <div class="bet-start-line">You start with <span class="amt">$<span id="iStart">100</span></span></div>
+    <div class="outcome-grid">
+      <div class="outcome heads">
+        <span class="outcome-icon">🪙</span>
+        <div class="outcome-label">Heads</div>
+        <div class="outcome-pct">+<span id="iHeads">50</span>%</div>
+        <div class="outcome-sub">$100 → $<span id="iHResult">150</span></div>
+      </div>
+      <div class="outcome tails">
+        <span class="outcome-icon">🌑</span>
+        <div class="outcome-label">Tails</div>
+        <div class="outcome-pct">−<span id="iTails">40</span>%</div>
+        <div class="outcome-sub">$100 → $<span id="iTResult">60</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ev-row">
+    <div class="ev-chip">
+      <div class="ev-val pos" id="iEV">+5.0%</div>
+      <div class="ev-lbl">Expected Value / bet</div>
+    </div>
+    <div class="ev-chip">
+      <div class="ev-val neg" id="iGeo">−5.2%</div>
+      <div class="ev-lbl">Geometric growth / bet</div>
+    </div>
+    <div class="ev-chip">
+      <div class="ev-val neut">≠</div>
+      <div class="ev-lbl">Non-ergodic</div>
+    </div>
+  </div>
+
+  <button class="btn-start" onclick="goSim()">Run The Simulation →</button>
+
+</div>
+
+<!-- ══════════ SIM ══════════ -->
+<div id="sim">
+
+  <div class="sim-top">
+    <div style="display:flex;align-items:center;gap:0.75rem;">
+      <button class="btn-back" onclick="goIntro()">← Back</button>
+      <span class="sim-brand">Ergodicity Simulator</span>
+    </div>
+    <div class="mode-pills">
+      <button class="mode-pill on" id="mp1" onclick="setMode('people')">1000 People</button>
+      <button class="mode-pill" id="mp2" onclick="setMode('one')">1 Person</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl">
+      <div class="ctrl-lbl"><span>+%</span> Heads</div>
+      <input type="number" id="cHeads" value="50" min="1" max="999">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl"><span class="r">−%</span> Tails</div>
+      <input type="number" id="cTails" value="40" min="1" max="99">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl">Start $</div>
+      <input type="number" id="cStart" value="100" min="1">
+    </div>
+    <div class="ctrl" id="cPeopleWrap">
+      <div class="ctrl-lbl">People</div>
+      <input type="number" id="cPeople" value="1000" min="1" max="5000">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl">Periods</div>
+      <input type="number" id="cPeriods" value="100" min="10" max="2000">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl">Scale</div>
+      <select id="cScale"><option>Log</option><option>Linear</option></select>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl">Speed</div>
+      <select id="cSpeed"><option>Fast</option><option>Medium</option><option>Slow</option></select>
+    </div>
+    <div class="ctrl" style="margin-left:auto;">
+      <div class="ctrl-lbl">&nbsp;</div>
+      <button class="btn-run" onclick="runSim()">▶ Run</button>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-lbl">&nbsp;</div>
+      <button class="btn-rerun" onclick="reRun()">↺ Re-run</button>
+    </div>
+  </div>
+
+  <!-- KELLY BAR -->
+  <div class="kelly-bar glass">
+    <div class="kelly-slider-group">
+      <span class="kelly-slider-lbl">Bet Fraction</span>
+      <input type="range" id="cFrac" min="0" max="100" value="100" step="1" oninput="onFracChange()">
+      <span class="frac-display" id="fracDisplay">100%</span>
+      <button class="btn-kelly" onclick="setKelly()">◆ Kelly</button>
+    </div>
+    <div class="kelly-chips">
+      <span class="kchip kchip-neutral" id="kChipOptimal">Kelly: —</span>
+      <span class="kchip kchip-neutral" id="kChipGeo">Geo: —</span>
+      <span class="kchip kchip-neutral" id="kChipStatus">—</span>
+    </div>
+  </div>
+
+  <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="chart-wrap">
+    <canvas id="mainCanvas"></canvas>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="recent-wrap" id="recentWrap">
+    <span class="recent-lbl">Recent:</span>
+    <span id="pills"></span>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════
+// SEEDED RNG
+// ═══════════════════════════════════════
+function rng32(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = (t + Math.imul(t ^ t >>> 7, 61 | t)) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// ═══════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════
+let mode = 'people';
+let seed = 42;
+let timer = null;
+let frame = 0;
+let sd = null; // sim data
+
+// ═══════════════════════════════════════
+// PARAMS
+// ═══════════════════════════════════════
+function P() {
+  return {
+    h: +document.getElementById('cHeads').value || 50,
+    t: +document.getElementById('cTails').value || 40,
+    s: +document.getElementById('cStart').value || 100,
+    n: +document.getElementById('cPeople').value || 1000,
+    p: +document.getElementById('cPeriods').value || 100,
+    log: document.getElementById('cScale').value === 'Log',
+    spd: document.getElementById('cSpeed').value,
+    f: getF(),
+  };
+}
+
+// ═══════════════════════════════════════
+// SIMULATION
+// ═══════════════════════════════════════
+function simPeople(par, seed) {
+  const { h, t, s, n, p, f } = par;
+  const rand = rng32(seed);
+  const hm = 1 + f * h / 100, tm = 1 - f * t / 100;
+  const W = [];
+  let th = 0;
+  for (let i = 0; i < n; i++) {
+    const w = new Float64Array(p + 1);
+    w[0] = s;
+    for (let k = 0; k < p; k++) {
+      const isH = rand() >= 0.5;
+      if (isH) { w[k+1] = w[k] * hm; th++; } else w[k+1] = w[k] * tm;
+    }
+    W.push(w);
+  }
+  const avg = new Float64Array(p + 1);
+  for (let k = 0; k <= p; k++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += W[i][k];
+    avg[k] = sum / n;
+  }
+  const evMul = 0.5 * hm + 0.5 * tm;
+  const ev = new Float64Array(p + 1);
+  for (let k = 0; k <= p; k++) ev[k] = s * Math.pow(evMul, k);
+  return { W, avg, ev, th, tt: n * p - th };
+}
+
+function simOne(par, seed) {
+  const { h, t, s, p, f } = par;
+  const rand = rng32(seed);
+  const hm = 1 + f * h / 100, tm = 1 - f * t / 100;
+  const w = new Float64Array(p + 1);
+  const fl = new Uint8Array(p);
+  w[0] = s;
+  let th = 0;
+  for (let k = 0; k < p; k++) {
+    const isH = rand() >= 0.5;
+    fl[k] = isH ? 1 : 0;
+    if (isH) { w[k+1] = w[k] * hm; th++; } else w[k+1] = w[k] * tm;
+  }
+  const evMul = 0.5 * hm + 0.5 * tm;
+  const ev = new Float64Array(p + 1);
+  for (let k = 0; k <= p; k++) ev[k] = s * Math.pow(evMul, k);
+  const logG = 0.5 * Math.log(hm) + 0.5 * Math.log(tm);
+  const ta = new Float64Array(p + 1);
+  for (let k = 0; k <= p; k++) ta[k] = s * Math.exp(logG * k);
+  return { w, fl, ev, ta, th, tt: p - th };
+}
+
+// ═══════════════════════════════════════
+// CANVAS DRAWING
+// ═══════════════════════════════════════
+const mainC = document.getElementById('mainCanvas');
+const ctx = mainC.getContext('2d');
+const offC = document.getElementById('offCanvas');
+const octx = offC.getContext('2d');
+
+const PAD = { t: 18, r: 18, b: 44, l: 68 };
+
+function resize() {
+  const r = mainC.parentElement.getBoundingClientRect();
+  mainC.width = r.width; mainC.height = r.height;
+}
+
+function cw() { return mainC.width - PAD.l - PAD.r; }
+function ch() { return mainC.height - PAD.t - PAD.b; }
+
+function xAt(t, P) { return PAD.l + (t / P) * cw(); }
+
+function yAt(v, mn, mx, log, W, H) {
+  W = W ?? cw(); H = H ?? ch();
+  if (log) {
+    const lv = Math.log(Math.max(v, 1e-12));
+    const lmn = Math.log(Math.max(mn, 1e-12));
+    const lmx = Math.log(Math.max(mx, 1e-12));
+    return PAD.t + H - ((lv - lmn) / (lmx - lmn)) * H;
+  }
+  return PAD.t + H - ((v - mn) / (mx - mn)) * H;
+}
+
+function yRange(arrs, log) {
+  let mn = Infinity, mx = -Infinity;
+  for (const a of arrs) for (let i = 0; i < a.length; i++) {
+    const v = a[i];
+    if (!isFinite(v) || v <= 0) continue;
+    if (v < mn) mn = v;
+    if (v > mx) mx = v;
+  }
+  if (!isFinite(mn)) { mn = 0.01; mx = 1000; }
+  return log ? { mn: mn * 0.4, mx: mx * 2.5 } : { mn: Math.max(0, mn * 0.9), mx: mx * 1.1 };
+}
+
+function drawGrid(mn, mx, nP, log) {
+  const W = cw(), H = ch();
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+  ctx.lineWidth = 1;
+
+  // x grid + labels
+  const xSteps = Math.min(10, nP);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.font = '10px Inter,system-ui';
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= xSteps; i++) {
+    const t = Math.round(i * nP / xSteps);
+    const x = xAt(t, nP);
+    ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, PAD.t + H); ctx.stroke();
+    ctx.fillText(t, x, PAD.t + H + 14);
+  }
+
+  // y grid + labels
+  const ySteps = 6;
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= ySteps; i++) {
+    let v;
+    if (log) {
+      const lmn = Math.log(mn), lmx = Math.log(mx);
+      v = Math.exp(lmn + (i / ySteps) * (lmx - lmn));
+    } else {
+      v = mn + (i / ySteps) * (mx - mn);
+    }
+    const y = yAt(v, mn, mx, log);
+    ctx.beginPath(); ctx.moveTo(PAD.l, y); ctx.lineTo(PAD.l + W, y); ctx.stroke();
+    ctx.fillText(fmt(v), PAD.l - 6, y + 3.5);
+  }
+
+  // axis title
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.textAlign = 'center';
+  ctx.fillText('period', PAD.l + W / 2, PAD.t + H + 36);
+}
+
+function drawLine(vals, toT, nP, mn, mx, log, color, lw, dash) {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = lw;
+  if (dash) ctx.setLineDash(dash); else ctx.setLineDash([]);
+  ctx.beginPath();
+  let started = false;
+  for (let t = 0; t <= toT; t++) {
+    const v = vals[t];
+    if (!isFinite(v) || v <= 0) continue;
+    const x = xAt(t, nP), y = yAt(v, mn, mx, log);
+    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Pre-render individual faint lines onto offCanvas
+function preRenderIndividuals(par, W, mn, mx) {
+  const log = par.log, nP = par.p;
+  offC.width = mainC.width; offC.height = mainC.height;
+  const cW = mainC.width - PAD.l - PAD.r;
+  const cH = mainC.height - PAD.t - PAD.b;
+  const max = Math.min(par.n, 350);
+  const step = Math.ceil(par.n / max);
+  octx.strokeStyle = 'rgba(74,158,255,0.065)';
+  octx.lineWidth = 0.65;
+  for (let i = 0; i < par.n; i += step) {
+    octx.beginPath();
+    let started = false;
+    for (let k = 0; k <= nP; k++) {
+      const v = W[i][k];
+      if (!isFinite(v) || v <= 0) continue;
+      const x = PAD.l + (k / nP) * cW;
+      const y = yAt(v, mn, mx, log, cW, cH);
+      if (!started) { octx.moveTo(x, y); started = true; } else octx.lineTo(x, y);
+    }
+    octx.stroke();
+  }
+}
+
+function dot(x, y, color) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = color; ctx.fill();
+  ctx.strokeStyle = color.replace(')', ',0.35)').replace('rgb', 'rgba');
+  ctx.lineWidth = 6; ctx.stroke();
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════
+// RENDER FRAME
+// ═══════════════════════════════════════
+function render() {
+  if (!sd) return;
+  const { par, mn, mx } = sd;
+  const log = par.log, nP = par.p, t = frame;
+
+  ctx.clearRect(0, 0, mainC.width, mainC.height);
+  drawGrid(mn, mx, nP, log);
+
+  if (mode === 'people') {
+    // clip offscreen to current period and blit
+    const clipX = xAt(t, nP);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, clipX, mainC.height); ctx.clip();
+    ctx.drawImage(offC, 0, 0);
+    ctx.restore();
+
+    drawLine(sd.avg, t, nP, mn, mx, log, '#ffd600', 2.5, null);
+    drawLine(sd.ev, t, nP, mn, mx, log, '#ff3d57', 2, [7, 4]);
+
+    statsPeople(t, par);
+  } else {
+    drawLine(sd.w, t, nP, mn, mx, log, '#4a9eff', 2, null);
+    drawLine(sd.ev, t, nP, mn, mx, log, '#ff3d57', 2, [7, 4]);
+    drawLine(sd.ta, t, nP, mn, mx, log, '#00e676', 2, [6, 4]);
+
+    if (t >= 0 && t <= nP) {
+      const v = sd.w[t];
+      if (isFinite(v) && v > 0) {
+        const cx = xAt(t, nP), cy = yAt(v, mn, mx, log);
+        dot(cx, cy, '#4a9eff');
+      }
+    }
+    statsOne(t, par);
+  }
+
+  document.getElementById('progFill').style.width = ((t / nP) * 100) + '%';
+}
+
+// ═══════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════
+function fmt(v) {
+  if (!isFinite(v)) return '$0';
+  if (v >= 1e9) return '$' + (v/1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return '$' + (v/1e6).toFixed(2) + 'M';
+  if (v >= 1e3) return '$' + (v/1e3).toFixed(1) + 'K';
+  if (v >= 1)   return '$' + v.toFixed(2);
+  return '$' + v.toFixed(5);
+}
+
+function statCard(label, value, cls) {
+  return `<div class="stat"><div class="stat-lbl">${label}</div><div class="stat-val ${cls||''}">${value}</div></div>`;
+}
+
+function statsPeople(t, par) {
+  const safeT = Math.min(t, par.p);
+  const avg = sd.avg[safeT];
+
+  // median at safeT
+  const vals = sd.W.map(w => w[safeT]).sort((a,b) => a-b);
+  const mid = Math.floor(vals.length / 2);
+  const med = vals.length % 2 === 0 ? (vals[mid-1]+vals[mid])/2 : vals[mid];
+
+  const shown = Math.min(par.n, 350);
+  document.getElementById('stats').innerHTML =
+    statCard('Ensemble Average', fmt(avg)) +
+    statCard('Median', fmt(med), med < par.s ? 'dn' : 'up') +
+    statCard('Heads', sd.th.toLocaleString()) +
+    statCard('Tails', sd.tt.toLocaleString()) +
+    statCard('Shown', `${shown} / ${par.n}`);
+}
+
+function statsOne(t, par) {
+  const safeT = Math.min(t, par.p);
+  const w = sd.w[safeT];
+  let h = 0, tl = 0;
+  for (let i = 0; i < Math.min(t, par.p); i++) sd.fl[i] === 1 ? h++ : tl++;
+
+  const cls = w >= par.s ? 'up' : 'dn';
+  document.getElementById('stats').innerHTML =
+    statCard('Bet #', safeT) +
+    statCard('Wealth', fmt(w), cls) +
+    statCard('Heads', h) +
+    statCard('Tails', tl);
+
+  // pills
+  const from = Math.max(0, Math.min(t, par.p) - 8);
+  const to = Math.min(t, par.p);
+  let html = '';
+  for (let i = from; i < to; i++) {
+    html += `<span class="pill ${sd.fl[i]===1?'ph':'pt'}">${sd.fl[i]===1?'H':'T'}</span>`;
+  }
+  document.getElementById('pills').innerHTML = html;
+}
+
+// ═══════════════════════════════════════
+// ANIMATION
+// ═══════════════════════════════════════
+const SPEEDS = { Fast: 18, Medium: 60, Slow: 180 };
+
+function animate() {
+  if (timer) clearTimeout(timer);
+  const delay = SPEEDS[sd.par.spd] || 18;
+  function tick() {
+    render();
+    if (frame < sd.par.p) { frame++; timer = setTimeout(tick, delay); }
+  }
+  tick();
+}
+
+// ═══════════════════════════════════════
+// RUN / RE-RUN
+// ═══════════════════════════════════════
+function runSim() {
+  if (timer) clearTimeout(timer);
+  frame = 0;
+  resize();
+  const par = P();
+
+  if (mode === 'people') {
+    const res = simPeople(par, seed);
+    const sample = res.W.slice(0, 50).map(w => w);
+    const { mn, mx } = yRange([res.avg, res.ev, ...sample], par.log);
+    sd = { ...res, par, mn, mx };
+    preRenderIndividuals(par, res.W, mn, mx);
+    setLegend('people');
+    document.getElementById('recentWrap').style.display = 'none';
+  } else {
+    const res = simOne(par, seed);
+    const { mn, mx } = yRange([res.w, res.ev, res.ta], par.log);
+    sd = { ...res, par, mn, mx };
+    setLegend('one');
+    document.getElementById('recentWrap').style.display = 'flex';
+  }
+
+  animate();
+}
+
+function reRun() { seed++; runSim(); }
+
+// ═══════════════════════════════════════
+// LEGEND
+// ═══════════════════════════════════════
+function leg(color, label, dash) {
+  const style = dash
+    ? `background:repeating-linear-gradient(90deg,${color} 0,${color} 6px,transparent 6px,transparent 10px);height:2px;`
+    : `background:${color};`;
+  return `<div class="leg-item"><div class="leg-line" style="${style}"></div>${label}</div>`;
+}
+
+function setLegend(m) {
+  const el = document.getElementById('legend');
+  if (m === 'people') {
+    el.innerHTML =
+      leg('rgba(74,158,255,0.5)', 'Individual trajectories') +
+      leg('#ffd600', 'Ensemble average') +
+      leg('#ff3d57', 'Expected value', true);
+  } else {
+    el.innerHTML =
+      leg('#4a9eff', 'Actual wealth') +
+      leg('#ff3d57', 'Expected value', true) +
+      leg('#00e676', 'Time average (geometric)', true);
+  }
+}
+
+// ═══════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════
+function goSim() {
+  document.getElementById('intro').style.display = 'none';
+  document.getElementById('sim').classList.add('show');
+  setTimeout(() => { resize(); runSim(); }, 30);
+}
+
+function goIntro() {
+  if (timer) clearTimeout(timer);
+  document.getElementById('intro').style.display = 'flex';
+  document.getElementById('sim').classList.remove('show');
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('mp1').classList.toggle('on', m === 'people');
+  document.getElementById('mp2').classList.toggle('on', m === 'one');
+  document.getElementById('cPeopleWrap').style.display = m === 'people' ? '' : 'none';
+  if (document.getElementById('sim').classList.contains('show')) runSim();
+}
+
+// ═══════════════════════════════════════
+// INTRO LIVE UPDATE
+// ═══════════════════════════════════════
+function updateIntro() {
+  const h = +document.getElementById('cHeads').value || 50;
+  const t = +document.getElementById('cTails').value || 40;
+  const s = +document.getElementById('cStart').value || 100;
+  document.getElementById('iHeads').textContent = h;
+  document.getElementById('iTails').textContent = t;
+  document.getElementById('iStart').textContent = s;
+  document.getElementById('iHResult').textContent = (s * (1 + h/100)).toFixed(0);
+  document.getElementById('iTResult').textContent = (s * (1 - t/100)).toFixed(0);
+  const ev = (0.5 * (1 + h/100) + 0.5 * (1 - t/100) - 1) * 100;
+  const geo = (Math.exp(0.5 * Math.log(1 + h/100) + 0.5 * Math.log(1 - t/100)) - 1) * 100;
+  document.getElementById('iEV').textContent = (ev >= 0 ? '+' : '') + ev.toFixed(1) + '%';
+  document.getElementById('iEV').className = 'ev-val ' + (ev >= 0 ? 'pos' : 'neg');
+  document.getElementById('iGeo').textContent = (geo >= 0 ? '+' : '') + geo.toFixed(1) + '%';
+  document.getElementById('iGeo').className = 'ev-val ' + (geo >= 0 ? 'pos' : 'neg');
+}
+
+// ═══════════════════════════════════════
+// KELLY CRITERION
+// ═══════════════════════════════════════
+
+// f* = p/loss_fraction - q/gain_fraction  (clamped to [0,1])
+function kellyFrac(h, t) {
+  const fStar = 0.5 / (t / 100) - 0.5 / (h / 100);
+  return Math.max(0, Math.min(1, fStar));
+}
+
+function getF() {
+  return (+document.getElementById('cFrac').value || 0) / 100;
+}
+
+function geoGrowthPct(f, h, t) {
+  // expected log growth per flip at bet fraction f
+  const hm = 1 + f * h / 100, tm = 1 - f * t / 100;
+  if (tm <= 0) return -Infinity;
+  return (0.5 * Math.log(hm) + 0.5 * Math.log(tm)) * 100;
+}
+
+function updateKellyBar() {
+  const h = +document.getElementById('cHeads').value || 50;
+  const t = +document.getElementById('cTails').value || 40;
+  const f = getF();
+  const kf = kellyFrac(h, t);
+  const geo = geoGrowthPct(f, h, t);
+  const kfPct = (kf * 100).toFixed(1);
+
+  document.getElementById('kChipOptimal').textContent = `Kelly: ${kfPct}%`;
+
+  const geoSign = geo >= 0 ? '+' : '';
+  document.getElementById('kChipGeo').textContent = `Geo: ${geoSign}${geo.toFixed(2)}%/flip`;
+  document.getElementById('kChipGeo').className = 'kchip ' + (geo >= 0 ? 'kchip-green' : 'kchip-red');
+
+  // status relative to Kelly
+  const diff = f - kf;
+  let statusClass, statusText;
+  if (f === 0) {
+    statusClass = 'kchip-neutral'; statusText = 'Bet nothing';
+  } else if (Math.abs(diff) <= 0.02) {
+    statusClass = 'kchip-green';  statusText = '✓ At Kelly optimal';
+  } else if (diff > 0) {
+    statusClass = 'kchip-red';    statusText = `Over-betting → ruin`;
+  } else {
+    statusClass = 'kchip-amber';  statusText = `Under-betting → safe but slow`;
+  }
+  document.getElementById('kChipStatus').textContent = statusText;
+  document.getElementById('kChipStatus').className = 'kchip ' + statusClass;
+}
+
+function onFracChange() {
+  const v = +document.getElementById('cFrac').value;
+  document.getElementById('fracDisplay').textContent = v + '%';
+  updateKellyBar();
+  colorSlider(v);
+}
+
+function colorSlider(v) {
+  const h = +document.getElementById('cHeads').value || 50;
+  const t = +document.getElementById('cTails').value || 40;
+  const kf = kellyFrac(h, t) * 100;
+  const slider = document.getElementById('cFrac');
+  // fill left of thumb in green up to Kelly, then amber/red beyond
+  const pct = v;
+  const kPct = Math.min(kf, 100);
+  if (pct <= kPct) {
+    slider.style.background = `linear-gradient(to right,
+      rgba(0,230,118,0.6) 0%, rgba(0,230,118,0.6) ${pct}%,
+      rgba(255,255,255,0.08) ${pct}%, rgba(255,255,255,0.08) 100%)`;
+  } else {
+    slider.style.background = `linear-gradient(to right,
+      rgba(0,230,118,0.5) 0%, rgba(0,230,118,0.5) ${kPct}%,
+      rgba(255,61,87,0.55) ${kPct}%, rgba(255,61,87,0.55) ${pct}%,
+      rgba(255,255,255,0.08) ${pct}%, rgba(255,255,255,0.08) 100%)`;
+  }
+}
+
+function setKelly() {
+  const h = +document.getElementById('cHeads').value || 50;
+  const t = +document.getElementById('cTails').value || 40;
+  const kf = kellyFrac(h, t);
+  const kfInt = Math.round(kf * 100);
+  document.getElementById('cFrac').value = kfInt;
+  document.getElementById('fracDisplay').textContent = kfInt + '%';
+  updateKellyBar();
+  colorSlider(kfInt);
+}
+
+// sync inputs both ways
+['cHeads','cTails','cStart','cPeople','cPeriods','cScale','cSpeed'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    updateIntro(); updateKellyBar();
+    colorSlider(+document.getElementById('cFrac').value);
+  });
+});
+updateIntro();
+updateKellyBar();
+colorSlider(+document.getElementById('cFrac').value);
+
+// resize
+window.addEventListener('resize', () => {
+  if (!document.getElementById('sim').classList.contains('show')) return;
+  resize();
+  if (sd) {
+    if (mode === 'people') preRenderIndividuals(sd.par, sd.W, sd.mn, sd.mx);
+    render();
+  }
+});
+</script>
+</body>
+</html>
